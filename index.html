@@ -2,20 +2,38 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>koi pond</title>
+<meta name="description" content="A tiny ASCII koi pond with koi, lily pads, lilies, rain and one small frog. Click the water to scatter the fish.">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="website">
+<meta property="og:title" content="koi pond">
+<meta property="og:description" content="A tiny ASCII koi pond with koi, lily pads, lilies, rain and one small frog.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="koi pond">
+<meta name="twitter:description" content="A tiny ASCII koi pond with koi, lily pads, lilies, rain and one small frog.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23000'/%3E%3Ctext x='16' y='20' font-family='monospace' font-size='12' font-weight='700' text-anchor='middle' fill='%23ff7a1a'%3E%26gt;%26lt;%26gt;%3C/text%3E%3C/svg%3E">
 <style>
 :root{color-scheme:dark;--bg:#000000}
-html,body{margin:0;height:100%;background:var(--bg);overflow:hidden}
-canvas{position:fixed;inset:0;display:block;width:100%;height:100%;cursor:crosshair;touch-action:none;background:var(--bg)}
+html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+body{-webkit-user-select:none;user-select:none}
+#c{position:fixed;inset:0;display:block;width:100%;height:100%;cursor:crosshair;touch-action:none;background:var(--bg)}
+body.ac #c{cursor:none}
+#k{position:fixed;left:0;top:0;width:64px;height:64px;pointer-events:none;display:none;will-change:transform;z-index:2}
+noscript{position:fixed;inset:0;display:grid;place-items:center;color:#8fa;font:14px ui-monospace,Menlo,Consolas,monospace}
 </style>
 </head>
 <body>
-<canvas id="c" role="img" aria-label="An ASCII pond with koi fish, lily pads and rain. Click to scatter the fish."></canvas>
+<canvas id="c" role="img" aria-label="An ASCII pond with koi fish, lily pads, lilies, rain and a small frog. Click or tap to scatter the fish."></canvas>
+<canvas id="k" width="64" height="64" aria-hidden="true"></canvas>
+<noscript>koi pond (needs JavaScript)</noscript>
 <script>
 (()=>{
-const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const cv=document.getElementById('c'),ctx=cv.getContext('2d',{alpha:false});
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches, MO=RM?.6:1;
+const FINE=matchMedia('(hover:hover) and (pointer:fine)').matches;
+let EMB=false;try{EMB=self!==top}catch(e){EMB=true}
 const PI=Math.PI,TAU=PI*2;
 const rnd=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const wrap=a=>{while(a>PI)a-=TAU;while(a<-PI)a+=TAU;return a};
@@ -27,18 +45,20 @@ function rgba(h,a){a=Math.round(clamp(a,0,1)*12)/12;const k=h+a;if(cache[k])retu
 let W,H,dpr,FS,cw,chh,cols,rows,S,chr,col,pr;
 let fcw,fch,fcols,frows,fchr,fcol,fpr,cover,fontMain,fontFine;
 const fish=[],pads=[],ripples=[],drops=[],dist=[];
-let base=[],tg=[],c2=[],u=0,t=0,hint=true,hintT=0,rainAcc=0,tgT=0,LS=60;
+let base=[],tg=[],c2=[],u=0,t=0,hint=true,rainAcc=0,tgT=0,LS=60;
 const K=7;
+/* adaptive quality: Q0 full, Q1 dpr 1, Q2 lighter pads + less rain */
+let Q=0,PS=1,DPRMAX=EMB?1.5:2;
 
 function resize(){
- dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
- cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+ dpr=Math.min(devicePixelRatio||1,DPRMAX);W=innerWidth;H=innerHeight;
+ cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
  FS=W<600?8:9;const FF='px ui-monospace,"SF Mono",Menlo,Consolas,monospace';
  fontMain=FS+FF;fontFine=(FS*.7)+FF;ctx.font=fontMain;
  cw=ctx.measureText('M').width;chh=FS*1.2;
  cols=Math.ceil(W/cw)+1;rows=Math.ceil(H/chh)+1;
  chr=new Array(cols*rows);col=new Array(cols*rows);pr=new Uint8Array(cols*rows);
- /* fine grid: exactly 2x the main grid in each direction, used for flowers + petals */
+ /* fine grid: exactly 2x the main grid in each direction, used for flowers, frog + petals */
  fcw=cw/2;fch=chh/2;fcols=cols*2;frows=rows*2;
  fchr=new Array(fcols*frows);fcol=new Array(fcols*frows);fpr=new Uint8Array(fcols*frows);cover=new Uint8Array(cols*rows);
  S=clamp(Math.min(W,H)/760,.55,1.15);LS=62*S*MO;
@@ -76,19 +96,22 @@ function ctrl(){
 const GREENS=['#2b5443','#35654f','#4a7f66','#5f9079','#1c7a53','#0f9a62','#2eb582','#3d7a5a'];
 const PADCH=['"',':',';','~'];
 function makePads(){
- pads.length=0;const n=clamp(Math.round(W*H/115000),4,10);
+ pads.length=0;const n=clamp(Math.round(W*H/95000),5,12);
  for(let i=0;i<n;i++){
   const c=GREENS[Math.floor(Math.random()*GREENS.length)];
   pads.push({x:rnd(0,W),y:rnd(0,H),r:rnd(34,84)*S,c,a:rnd(0,TAU),w:rnd(-.03,.03),ph:rnd(0,TAU),vx:rnd(-1.5,1.5),vy:rnd(-1,1)});
  }
 }
+/* a pad's drawn centre (lilies and the frog ride on this) */
+const padPos=p=>({x:p.x+Math.sin(t*.2+p.ph)*3,y:p.y+Math.cos(t*.17+p.ph)*2});
 function drawPads(dt){
+ const sx=cw*.6*PS,sy=chh*.6*PS;
  for(const p of pads){
   p.x+=p.vx*dt;p.y+=p.vy*dt;
   if(p.x<-p.r)p.x=W+p.r;if(p.x>W+p.r)p.x=-p.r;if(p.y<-p.r)p.y=H+p.r;if(p.y>H+p.r)p.y=-p.r;
-  const cx=p.x+Math.sin(t*.2+p.ph)*3,cy=p.y+Math.cos(t*.17+p.ph)*2,a0=p.a+t*p.w;
+  const pc=padPos(p),cx=pc.x,cy=pc.y,a0=p.a+t*p.w;
   const rim=rgba(p.c,.95);
-  for(let y=cy-p.r;y<=cy+p.r;y+=chh*.5)for(let x=cx-p.r;x<=cx+p.r;x+=cw*.5){
+  for(let y=cy-p.r;y<=cy+p.r;y+=sy)for(let x=cx-p.r;x<=cx+p.r;x+=sx){
    const dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy);if(d>p.r)continue;
    if(Math.abs(wrap(Math.atan2(dy,dx)-a0))<.24)continue;
    const gx=Math.floor(x/cw),gy=Math.floor(y/chh),h=((gx*73856093)^(gy*19349663))>>>0;
@@ -97,7 +120,8 @@ function drawPads(dt){
  }
 }
 
-/* ---------- lilies: layered petals on the fine grid; click to break, petals float away, a new one blooms ---------- */
+/* ---------- lilies: each blooms on or beside a lily pad and drifts with it.
+   Click to break, petals float away, a new one blooms on a pad ---------- */
 const lilies=[],petals=[],lilyQ=[];
 const LILY=['#fff1f4','#ffd9e4','#ffc2d4','#f6f0e4'];
 const dirCh=a=>{a=((a%PI)+PI)%PI;return a<.393||a>2.749?'-':a<1.178?'\\':a<1.963?'|':'/'};
@@ -106,13 +130,19 @@ function mix(a,b,t){const A=hx(a),B=hx(b);return '#'+A.map((v,i)=>Math.round(v+(
 /* outer -> inner: petal count, radius fraction, angular offset (in petal pitches) */
 const LAYERS=[{n:8,f:1,o:0},{n:8,f:.78,o:.5},{n:6,f:.56,o:.25},{n:5,f:.34,o:.62}];
 function spawnLily(grow){
- const c=LILY[Math.floor(Math.random()*LILY.length)];
- lilies.push({x:rnd(W*.08,W*.92),y:rnd(H*.1,H*.9),r:rnd(28,40)*S,c,
+ const free=pads.filter(p=>p.r>=30*S&&!lilies.some(l=>l.pad===p));
+ if(!free.length)return;
+ const p=free[Math.floor(Math.random()*free.length)],c=LILY[Math.floor(Math.random()*LILY.length)];
+ lilies.push({pad:p,
+  rel:rnd(.7,TAU-.7),            /* angle around the pad, kept clear of its notch */
+  d:rnd(.3,1.1),                 /* distance from pad centre, in pad radii: on the pad or at its rim */
+  r:clamp(p.r*rnd(.42,.62),17*S,40*S),c,
   sh:[0,1,2,3,4].map(k=>mix(c,'#ff6f9c',k/4*.75)),
-  rot:rnd(0,TAU),ph:rnd(0,TAU),vx:rnd(-1.2,1.2),vy:rnd(-.8,.8),born:grow?t:-9,sp:rnd(-.05,.05)});
+  rot:rnd(0,TAU),ph:rnd(0,TAU),born:grow?t:-9,sp:rnd(-.05,.05)});
 }
-function makeLilies(){lilies.length=0;lilyQ.length=0;const n=clamp(Math.round(W*H/260000),3,6);for(let i=0;i<n;i++)spawnLily(false)}
-const lilyPos=l=>({x:l.x+Math.sin(t*.2+l.ph)*3,y:l.y+Math.cos(t*.17+l.ph)*2});
+function makeLilies(){lilies.length=0;lilyQ.length=0;const n=clamp(Math.round(pads.length*.45),2,6);for(let i=0;i<n;i++)spawnLily(false)}
+const lilyPos=l=>{const p=l.pad,c=padPos(p),a=l.rel+p.a+t*p.w;
+ return{x:c.x+Math.cos(a)*l.d*p.r+Math.sin(t*.5+l.ph)*1.2,y:c.y+Math.sin(a)*l.d*p.r+Math.cos(t*.43+l.ph)*.8}};
 let _c='',_k='';
 function lilyPx(l,dx,dy,R,rot,h){
  const d=Math.hypot(dx,dy);if(d>R)return false;
@@ -136,8 +166,6 @@ function lilyPx(l,dx,dy,R,rot,h){
 function drawLilies(dt){
  for(let i=lilyQ.length-1;i>=0;i--)if(t>=lilyQ[i]){lilyQ.splice(i,1);spawnLily(true)}
  for(const l of lilies){
-  l.x+=l.vx*dt;l.y+=l.vy*dt;
-  if(l.x<-60)l.x=W+60;if(l.x>W+60)l.x=-60;if(l.y<-60)l.y=H+60;if(l.y>H+60)l.y=-60;
   const p=lilyPos(l),g=clamp((t-l.born)/2.2,0,1),R=l.r*(.15+.85*g*(2-g)),rot=l.rot+t*l.sp;
   const fx0=Math.floor((p.x-R)/fcw),fx1=Math.floor((p.x+R)/fcw),fy0=Math.floor((p.y-R)/fch),fy1=Math.floor((p.y+R)/fch);
   for(let fy=fy0;fy<=fy1;fy++){if(fy<0||fy>=frows)continue;
@@ -174,6 +202,150 @@ function drawPetals(dt){
     fset(p.x+ca*a-sa*b,yy+sa*a+ca*b,ch,k,3);
    }}
  }
+}
+
+/* ---------- frog: hops between pads, rests on one, swims, repeat ---------- */
+const FROG=['#e9ff9a','#c0f05a','#93d845','#66b53a'];
+let frog=null;
+const padOK=p=>p.r>=28*S&&p.x>p.r*.3&&p.x<W-p.r*.3&&p.y>p.r*.3&&p.y<H-p.r*.3;
+/* pick a resting spot on a pad, as far from that pad's lily as possible */
+function padSpot(p){
+ const L=lilies.find(l=>l.pad===p),lp=L&&lilyPos(L),c=padPos(p);let best={ox:0,oy:0},bd=-1e9;
+ for(let k=0;k<6;k++){const a=rnd(0,TAU),d=rnd(0,.5)*p.r,ox=Math.cos(a)*d,oy=Math.sin(a)*d;
+  const sc=L?Math.hypot(c.x+ox-lp.x,c.y+oy-lp.y)-L.r:99;
+  if(sc>bd){bd=sc;best={ox,oy}}}
+ return best;
+}
+function makeFrog(){
+ const cand=pads.filter(padOK),list=cand.length?cand:pads,p=list[Math.floor(Math.random()*list.length)];
+ const s=padSpot(p),c=padPos(p),a=rnd(-PI,PI);
+ frog={st:'rest',tm:0,dur:rnd(2,3.5),phase:1,hops:0,pad:p,prev:null,ox:s.ox,oy:s.oy,x:c.x+s.ox,y:c.y+s.oy,
+  ang:a,want:a,ext:0,wet:0,ph:0,kp:0,wake:0,hop:null,hq:0,hh:0,swim:null};
+}
+/* cycle: hop x3-4 -> rest 4-7s -> swim -> hop ... */
+function frogNext(){
+ const f=frog;f.phase=(f.phase+1)%3;
+ if(f.phase===0){f.hops=Math.floor(rnd(2,4));frogHop()}
+ else if(f.phase===1){f.st='rest';f.tm=0;f.dur=rnd(4,7)}
+ else frogSwimStart();
+}
+function startHop(tp,wx,wy){
+ const f=frog;let tx=wx,ty=wy,ox=0,oy=0;
+ if(tp){const s=padSpot(tp),c=padPos(tp);ox=s.ox;oy=s.oy;tx=c.x+ox;ty=c.y+oy}
+ const d=Math.hypot(tx-f.x,ty-f.y);
+ f.hop={sx:f.x,sy:f.y,tp,ox,oy,tx,ty,dur:clamp(.32+d/(330*S),.45,1.2),swim:null};
+ f.hh=Math.min(1,.4+d/(260*S));f.hq=0;
+ f.want=Math.atan2(ty-f.y,tx-f.x);f.st='prep';f.tm=0;
+}
+function frogHop(){
+ const f=frog,c=[];
+ for(const p of pads){if(p===f.pad||!padOK(p))continue;c.push({p,d:Math.hypot(p.x-f.x,p.y-f.y)})}
+ const fresh=c.filter(o=>o.p!==f.prev),list=fresh.length?fresh:c;
+ if(!list.length){f.hops=0;f.st='rest';f.tm=0;f.dur=1.2;return}
+ list.sort((a,b)=>a.d-b.d);
+ startHop(list[Math.min(list.length-1,Math.floor(Math.random()*Math.random()*3.2))].p);
+}
+function frogSwimStart(){
+ const f=frog,p=f.pad;
+ if(!p){f.phase=1;f.st='rest';f.tm=0;f.dur=2;return}
+ const c=padPos(p);let wx=c.x,wy=c.y,bs=-1e9;
+ /* open-water waypoint, as clear of other pads as possible */
+ for(let k=0;k<12;k++){const a=rnd(0,TAU),d=rnd(180,360)*S,x=clamp(c.x+Math.cos(a)*d,40,W-40),y=clamp(c.y+Math.sin(a)*d,40,H-40);
+  let m=1e9;for(const q of pads)m=Math.min(m,Math.hypot(q.x-x,q.y-y)-q.r);
+  if(m>bs){bs=m;wx=x;wy=y}}
+ const others=pads.filter(q=>q!==p&&padOK(q)),tp=others.length?others[Math.floor(Math.random()*others.length)]:p;
+ const a=Math.atan2(wy-c.y,wx-c.x),d=p.r+14*S;
+ startHop(null,c.x+Math.cos(a)*d,c.y+Math.sin(a)*d);
+ f.hop.swim={wx,wy,tp,t:0,leg:0};
+}
+function scareFrog(x,y){
+ const f=frog;if(!f||f.st!=='rest'||!f.pad||Math.hypot(f.x-x,f.y-y)>70*S)return;
+ f.phase=0;f.hops=1;frogHop();
+}
+function updateFrog(dt){
+ const f=frog;if(!f)return;
+ f.tm+=dt;f.ph+=dt;
+ const sm=1-Math.exp(-dt*14),turn=r=>{f.ang+=clamp(wrap(f.want-f.ang),-r*dt,r*dt)};
+ f.wet+=(((f.st==='swim'||(f.st==='prep'&&!f.pad))?1:0)-f.wet)*(1-Math.exp(-dt*6));
+ if(f.pad&&f.st!=='hop'){const c=padPos(f.pad);f.x=c.x+f.ox;f.y=c.y+f.oy}
+ if(f.st==='rest'){
+  f.ext+=(0-f.ext)*sm;
+  if(f.tm>f.dur){if(f.phase===0&&f.hops>0){f.hops--;frogHop()}else frogNext()}
+ }else if(f.st==='prep'){
+  turn(8);f.ext+=(0-f.ext)*sm;
+  if((f.tm>.25&&Math.abs(wrap(f.want-f.ang))<.3)||f.tm>.8){
+   f.st='hop';f.tm=0;f.hop.sx=f.x;f.hop.sy=f.y;f.prev=f.pad;f.pad=null}
+ }else if(f.st==='hop'){
+  const h=f.hop,q=clamp(f.tm/h.dur,0,1);let tx=h.tx,ty=h.ty;
+  if(h.tp){const c=padPos(h.tp);tx=c.x+h.ox;ty=c.y+h.oy}
+  f.x=h.sx+(tx-h.sx)*q;f.y=h.sy+(ty-h.sy)*q;f.hq=q;
+  f.want=Math.atan2(ty-h.sy,tx-h.sx);turn(7);f.ext=Math.pow(Math.sin(PI*q),.6);
+  if(q>=1){
+   if(h.tp){
+    f.pad=h.tp;f.ox=h.ox;f.oy=h.oy;f.st='rest';f.tm=0;
+    ripples.push({x:f.x,y:f.y,age:0,life:1.3,sp:16,amp:.4});
+    if(f.phase===0&&f.hops===0)frogNext();else f.dur=f.phase===0?rnd(.35,.7):.6;
+   }else{
+    f.st='swim';f.tm=0;f.swim=h.swim;f.kp=0;f.wake=.3;
+    ripples.push({x:f.x,y:f.y,age:0,life:2,sp:30,amp:.7});
+   }
+   f.hq=0;
+  }
+ }else{
+  const s=f.swim;s.t+=dt;let gx,gy;
+  if(s.leg===0){gx=s.wx;gy=s.wy;if(Math.hypot(gx-f.x,gy-f.y)<24*S||s.t>10)s.leg=1}
+  if(s.leg===1){const c=padPos(s.tp);gx=c.x;gy=c.y;
+   if(Math.hypot(gx-f.x,gy-f.y)<s.tp.r+14*S||s.t>22){startHop(s.tp);f.tm=.12;return}}
+  f.want=Math.atan2(gy-f.y,gx-f.x);turn(2);
+  /* breaststroke: legs snap back, then glide */
+  f.kp+=dt*TAU*.85;
+  const sp=(12+100*Math.pow(Math.max(0,Math.cos(f.kp)),1.5))*S;
+  f.x+=Math.cos(f.ang)*sp*dt;f.y+=Math.sin(f.ang)*sp*dt;
+  f.ext=.5+.5*Math.sin(f.kp);
+  f.wake-=dt;if(f.wake<=0){f.wake=.6;ripples.push({x:f.x-Math.cos(f.ang)*8*S,y:f.y-Math.sin(f.ang)*8*S,age:0,life:1.4,sp:14,amp:.28})}
+ }
+}
+/* distance from (px,py) to segment a-b */
+function segD(px,py,ax,ay,bx,by){
+ const dx=bx-ax,dy=by-ay,l=dx*dx+dy*dy,k=l?clamp(((px-ax)*dx+(py-ay)*dy)/l,0,1):0,qx=ax+dx*k-px,qy=ay+dy*k-py;
+ return Math.sqrt(qx*qx+qy*qy);
+}
+const _P={br:1,rot:0,fx:0,fy:0,kx:0,ky:0,ex:0,ey:0,aF:0,aT:0,aS:0};
+/* one fine-grid cell of the frog, in its own frame (x forward, y sideways, mirrored left/right) */
+function frogPx(x,y){
+ const P=_P,ay=Math.abs(y),sg=y<0?-1:1,wa=a=>(sg>0?a:-a)+P.rot;
+ const ed=Math.hypot(x-10.4,ay-3.6);
+ if(ed<2.3){_c=ed<1?'@':'O';_k='#ffe45e';return true}
+ const q=Math.min(Math.hypot((x+1)/(9*P.br),y/(6.6*P.br)),Math.hypot((x-8)/5.6,y/5.2));
+ if(q<=1){
+  const hh=((Math.floor((x+20)/2.4)*73856093)^(Math.floor(ay/2.4)*19349663))>>>0;
+  if(q<.8&&hh%7===0){_c=':';_k=FROG[3];return true}
+  _c=q>.82?'o':q>.5?'%':'#';_k=FROG[q<.3?0:q<.6?1:q<.85?2:3];return true;
+ }
+ if(segD(x,ay,4,4.8,P.fx,P.fy)<1.5){_c=dirCh(wa(P.aF));_k=FROG[2];return true}
+ if(segD(x,ay,-6,4.4,P.kx,P.ky)<2){_c=dirCh(wa(P.aT));_k=FROG[2];return true}
+ if(segD(x,ay,P.kx,P.ky,P.ex,P.ey)<1.6){_c=dirCh(wa(P.aS));_k=FROG[2];return true}
+ if(Math.hypot(x-P.ex,ay-P.ey)<3){_c='=';_k=FROG[1];return true}
+ return false;
+}
+function drawFrog(){
+ const f=frog;if(!f)return;
+ const hop=f.st==='hop',zn=hop?Math.sin(PI*f.hq):0,swim=f.st==='swim';
+ const sc=S*(1+.3*zn)*(f.st==='prep'?.96:1),P=_P,ex=f.ext,w=f.wet;
+ P.rot=f.ang+(swim?Math.sin(f.kp)*.1:0);P.br=f.st==='rest'?1+.05*Math.sin(f.ph*2.6):f.st==='prep'?.9:1;
+ P.fx=8.4+ex*2.6+w*2.2;P.fy=8.4-w*1.8;
+ P.kx=-ex*13;P.ky=10-ex*4.4;P.ex=-10-ex*12;P.ey=9-ex*4.2;
+ P.aF=Math.atan2(P.fy-4.8,P.fx-4);P.aT=Math.atan2(P.ky-4.4,P.kx+6);P.aS=Math.atan2(P.ey-P.ky,P.ex-P.kx);
+ const c=Math.cos(P.rot),s=Math.sin(P.rot),px=f.x,py=f.y-(hop?zn*f.hh*14*S:0),R=30*sc;
+ const al=1-.2*w;
+ const fx0=Math.floor((px-R)/fcw),fx1=Math.floor((px+R)/fcw),fy0=Math.floor((py-R)/fch),fy1=Math.floor((py+R)/fch);
+ for(let fy=fy0;fy<=fy1;fy++){if(fy<0||fy>=frows)continue;
+  for(let fx=fx0;fx<=fx1;fx++){if(fx<0||fx>=fcols)continue;
+   const wx=(fx+.5)*fcw-px,wy=(fy+.5)*fch-py;
+   if(!frogPx((wx*c+wy*s)/sc,(-wx*s+wy*c)/sc))continue;
+   const i=fy*fcols+fx;fchr[i]=_c;fcol[i]=al<1?rgba(_k,al):_k;fpr[i]=6;
+   const m=(fy>>1)*cols+(fx>>1);if(cover[m]<4)cover[m]++;
+  }}
 }
 
 /* ---------- koi ---------- */
@@ -308,11 +480,62 @@ function drawRipples(dt){
  while(ripples.length>70)ripples.shift();
 }
 function updateRain(dt){
- rainAcc+=dt*7*MO;
+ rainAcc+=dt*7*MO*(Q>1?.5:1);
  while(rainAcc>1){rainAcc--;const ty=rnd(20,H);drops.push({x:rnd(0,W),y:ty-rnd(160,320),ty,v:rnd(520,760)})}
  for(let i=drops.length-1;i>=0;i--){const d=drops[i];d.y+=d.v*dt;
   if(d.y>=d.ty){ripples.push({x:d.x,y:d.ty,age:0,life:1.9,sp:26,amp:.5});drops.splice(i,1);continue}
   set(d.x,d.y,':',rgba('#ffffff',.85),8);set(d.x,d.y-chh,'.',rgba('#ffffff',.4),8)}
+}
+
+/* ---------- ascii cursor: drawn once at device resolution on its own tiny canvas,
+   then moved with a GPU transform, so it tracks the pointer with no lag ---------- */
+const kc=document.getElementById('k'),kx=kc.getContext('2d');
+const KW=64,KH=64,HX=22,HY=22;
+const ARROW=[[0,0],[0,27.2],[6.8,21.3],[11.6,32.3],[15.3,30.6],[10.5,19.7],[19.6,19.7]].map(p=>[p[0]-1.2,p[1]-1.2]);
+function inPoly(x,y){let r=false;
+ for(let i=0,j=ARROW.length-1;i<ARROW.length;j=i++){const a=ARROW[i],b=ARROW[j];
+  if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])r=!r}
+ return r;
+}
+/* distance to the outline and the direction of the nearest edge */
+function nearEdge(x,y){let best=1e9,ang=0;
+ for(let i=0;i<ARROW.length;i++){const a=ARROW[i],b=ARROW[(i+1)%ARROW.length],dx=b[0]-a[0],dy=b[1]-a[1];
+  const k=clamp(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy),0,1),d=Math.hypot(a[0]+dx*k-x,a[1]+dy*k-y);
+  if(d<best){best=d;ang=Math.atan2(dy,dx)}}
+ return[best,ang];
+}
+function renderCursor(down){
+ const kd=Math.min(devicePixelRatio||1,3),k=kd>=2?1:1.45; /* coarser lattice on low-dpi screens so glyphs stay legible */
+ kc.width=Math.round(KW*kd);kc.height=Math.round(KH*kd);kx.setTransform(kd,0,0,kd,0,0);
+ const cwk=2.9*k,chk=3.6*k;
+ kx.font=(4.2*k)+'px ui-monospace,"SF Mono",Menlo,Consolas,monospace';
+ kx.textAlign='center';kx.textBaseline='middle';kx.lineJoin='round';kx.lineWidth=1.8;kx.strokeStyle='rgba(0,0,0,.85)';
+ const edge=down?'#ffd9e4':'#f2efe6',fill=down?'#ff6f9c':'#7fd9ae',fill2=down?'#ffc2d4':'#c8f3de';
+ const put=(x,y,ch,c)=>{kx.strokeText(ch,HX+x,HY+y);kx.fillStyle=c;kx.fillText(ch,HX+x,HY+y)};
+ if(down){ /* pressed: a ring of tangent glyphs round the tip, like a ripple */
+  const r=15,n=Math.ceil(TAU*r/(cwk*.95));
+  for(let i=0;i<n;i++){const th=i/n*TAU;put(Math.cos(th)*r,Math.sin(th)*r,dirCh(th+PI/2),'#ffc2d4')}
+ }
+ for(let j=-Math.ceil(HY/chk);j<=Math.ceil((KH-HY)/chk);j++)for(let i=-Math.ceil(HX/cwk);i<=Math.ceil((KW-HX)/cwk);i++){
+  const x=i*cwk,y=j*chk;if(!inPoly(x,y))continue;
+  if(!i&&!j){put(x,y,'@',edge);continue}
+  const e=nearEdge(x,y);
+  if(e[0]<cwk*.9)put(x,y,dirCh(e[1]),edge);else put(x,y,e[0]<cwk*2.4?'%':'#',e[0]<cwk*2.4?fill:fill2);
+ }
+}
+if(FINE){
+ let shown=false;
+ const move=e=>{
+  if(e.pointerType==='touch'){if(shown){kc.style.display='none';shown=false}return}
+  if(!shown){shown=true;kc.style.display='block';document.body.classList.add('ac')}
+  kc.style.transform='translate3d('+(e.clientX-HX)+'px,'+(e.clientY-HY)+'px,0)';
+ };
+ renderCursor(false);
+ addEventListener('pointermove',move,{passive:true});
+ addEventListener('pointerdown',e=>{if(e.pointerType!=='touch'){move(e);renderCursor(true)}});
+ addEventListener('pointerup',()=>renderCursor(false));
+ addEventListener('pointercancel',()=>renderCursor(false));
+ document.documentElement.addEventListener('mouseleave',()=>{kc.style.display='none';shown=false});
 }
 
 /* ---------- interaction ---------- */
@@ -320,39 +543,42 @@ cv.addEventListener('pointerdown',e=>{
  const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
  dist.push({x,y,age:0,dart:fish.map(()=>rnd(-.9,.9))});
  ripples.push({x,y,age:0,life:3.6,sp:78,amp:1});
- breakLilies(x,y);
+ breakLilies(x,y);scareFrog(x,y);
  hint=false;
 });
 
 /* ---------- loop ---------- */
+const HINT=FINE?'click the water':'tap the water';
 function hintText(){
- const s='click the water',a=hint?clamp((t-2)/1.5,0,1)*.4*(t>14?0:1):0;
- if(a<=0)return;const x0=W/2-s.length*cw/2,y=H-chh*3;
- for(let i=0;i<s.length;i++)if(s[i]!==' ')set(x0+i*cw+cw/2,y+chh/2,s[i],rgba('#ffffff',a),9);
+ const a=hint?clamp((t-2)/1.5,0,1)*.4*(t>14?0:1):0;
+ if(a<=0)return;const x0=W/2-HINT.length*cw/2,y=H-chh*3;
+ for(let i=0;i<HINT.length;i++)if(HINT[i]!==' ')set(x0+i*cw+cw/2,y+chh/2,HINT[i],rgba('#ffffff',a),9);
 }
-let last=performance.now();
+let last=performance.now(),run=true,vis=!document.hidden,inView=true,raf=0,wk=6,fc=0;
 function frame(now){
- const dt=Math.min(.05,(now-last)/1000);last=now;t+=dt;
+ raf=0;if(!run)return;
+ if(now-last<15){raf=requestAnimationFrame(frame);return} /* cap at ~60fps on 120Hz screens */
+ const w0=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now;t+=dt;
  /* drift path control points toward new random targets */
  tgT+=dt;if(tgT>22){tgT=0;genTargets()}
  const kk=1-Math.exp(-dt*.12);base.forEach((b,i)=>{b.x+=(tg[i].x-b.x)*kk;b.y+=(tg[i].y-b.y)*kk});
  ctrl();
  const A=pathAt(u),spd=LS*(1+.2*Math.sin(t*.3));
  u+=spd*dt/Math.max(30,Math.hypot(A.dx,A.dy));
- updateFish(dt);
+ updateFish(dt);updateFrog(dt);
  pr.fill(0);fpr.fill(0);cover.fill(0);
- drawPads(dt);drawLilies(dt);drawPetals(dt);drawRipples(dt);updateRain(dt);
+ drawPads(dt);drawLilies(dt);drawFrog();drawPetals(dt);drawRipples(dt);updateRain(dt);
  for(const f of fish)drawFish(f);
  hintText();
  ctx.fillStyle='#000000';ctx.fillRect(0,0,W,H);
  ctx.textAlign='center';ctx.textBaseline='middle';
  let lk=null;
- /* pass 1: water, fish, pads (cells covered by a flower are hidden) */
+ /* pass 1: water, fish, pads (cells covered by a flower or the frog are hidden) */
  ctx.font=fontMain;
  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){const i=y*cols+x,p=pr[i];if(!p||p>=8||cover[i]>=2)continue;
   if(col[i]!==lk){ctx.fillStyle=col[i];lk=col[i]}
   ctx.fillText(chr[i],x*cw+cw/2,y*chh+chh/2)}
- /* pass 2: flowers and petals at double resolution */
+ /* pass 2: flowers, frog and petals at double resolution */
  ctx.font=fontFine;
  for(let y=0;y<frows;y++)for(let x=0;x<fcols;x++){const i=y*fcols+x;if(!fpr[i])continue;
   if(fcol[i]!==lk){ctx.fillStyle=fcol[i];lk=fcol[i]}
@@ -362,13 +588,32 @@ function frame(now){
  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){const i=y*cols+x;if(pr[i]<8)continue;
   if(col[i]!==lk){ctx.fillStyle=col[i];lk=col[i]}
   ctx.fillText(chr[i],x*cw+cw/2,y*chh+chh/2)}
- requestAnimationFrame(frame);
+ /* adaptive quality: if frames cost too much CPU, step down (dpr first, then density) */
+ wk+=(performance.now()-w0-wk)*.05;
+ if(++fc>150&&wk>12&&Q<2){Q++;fc=0;wk=6;if(Q===1&&dpr>1){DPRMAX=1;resize()}else{Q=2;PS=1.4}}
+ raf=requestAnimationFrame(frame);
 }
+/* pause completely when the tab is hidden or the page is scrolled out of view (e.g. inside an embed) */
+function setRun(){
+ const r=vis&&inView;
+ if(r&&!run){run=true;last=performance.now();raf=requestAnimationFrame(frame)}
+ else if(!r&&run){run=false;if(raf)cancelAnimationFrame(raf);raf=0}
+}
+document.addEventListener('visibilitychange',()=>{vis=!document.hidden;setRun()});
+if('IntersectionObserver' in window)new IntersectionObserver(es=>{inView=es[es.length-1].isIntersecting;setRun()}).observe(cv);
+
+let lw=0,lh=0,rt=0;
 function init(){
- resize();genTargets();base=tg.map(p=>({x:p.x,y:p.y}));ctrl();u=rnd(0,K);makePads();makeLilies();makeFish();
+ resize();lw=W;lh=H;ripples.length=0;petals.length=0;drops.length=0;dist.length=0;
+ genTargets();base=tg.map(p=>({x:p.x,y:p.y}));ctrl();u=rnd(0,K);makePads();makeLilies();makeFrog();makeFish();
+ /* seed a few rings so the very first frame (and any static preview) already looks like water */
+ for(let i=0;i<8;i++)ripples.push({x:rnd(0,W),y:rnd(0,H),age:rnd(0,1.3),life:1.9,sp:26,amp:.5});
 }
-addEventListener('resize',init);
-init();requestAnimationFrame(frame);
+/* debounced; a small height change (mobile address bar) only rebuilds the grid, it does not reset the pond */
+addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{
+ if(innerWidth===lw&&Math.abs(innerHeight-lh)<140){resize();lh=H;renderCursor&&FINE&&renderCursor(false)}else init();
+},120)});
+init();last=performance.now();raf=requestAnimationFrame(frame);
 })();
 </script>
 </body>
